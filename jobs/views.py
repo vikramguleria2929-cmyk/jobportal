@@ -30,7 +30,6 @@ def admin_job_list(request):
 @hybrid_auth_required(['employer'])
 def post_job(request):
     is_api = request.headers.get('Accept') == 'application/json'
-
     try:
         if request.method == 'POST':
             job = Job.objects.create(

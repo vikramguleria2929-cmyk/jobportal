@@ -81,18 +81,14 @@ from django.contrib.auth.decorators import user_passes_test
 #             return JsonResponse({'error': 'Internal server error'}, status=500)
 #         return render(request, 'auth/signup.html', {'error': 'Something went wrong'})
 
-
-
 # =================================for console=========================
 
 @csrf_exempt
 def signup_view(request):
     is_api = request.headers.get('Accept') == 'application/json'
-
     try:
         if request.method == 'POST':
             data = request.POST
-
             required_fields = ['username', 'email', 'password', 'first_name', 'last_name', 'phone', 'role']
             for field in required_fields:
                 if not data.get(field):
@@ -102,7 +98,6 @@ def signup_view(request):
                             status=422
                         )
                     return render(request, 'auth/signup.html', {'error': f'{field} is required'})
-
             if User.objects.filter(email=data['email']).exists():
                 if is_api:
                     return JsonResponse(
@@ -110,10 +105,8 @@ def signup_view(request):
                         status=422
                     )
                 return render(request, 'auth/signup.html', {'error': 'Email already exists'})
-
-            # ✅ Generate OTP
+            # Generate OTP
             otp = str(random.randint(100000, 999999))
-
             user = User.objects.create_user(
                 username=data['username'],
                 email=data['email'],
@@ -135,21 +128,16 @@ def signup_view(request):
             #     fail_silently=False,
             # )
 
-            # ✅ Print OTP to console
+            #  Print OTP to console
             print("OTP for", user.email, "is:", otp)
-
             request.session['otp_email'] = user.email
             request.session['otp_attempts'] = 0
             request.session['otp_time'] = time.time()
-
             if is_api:
-                # ✅ Optionally send OTP in API response for debugging
+                # Optionally send OTP in API response for debugging
                 return JsonResponse({'success': True, 'message': 'OTP generated', 'otp': otp}, status=201)
-
             return render(request, 'auth/signup.html', {'show_otp_popup': True, 'debug_otp': otp})
-
         return render(request, 'auth/signup.html')
-
     except Exception as e:
         print('SIGNUP ERROR:', e)
         if is_api:
@@ -157,20 +145,16 @@ def signup_view(request):
         return render(request, 'auth/signup.html', {'error': 'Something went wrong'})
 
 
-
 @csrf_exempt
 def verify_otp_view(request):
     try:
         email = request.session.get('otp_email')
         otp = request.POST.get('otp')
-
-
         if not email or not otp:
             return JsonResponse(
                 {'error': 'Validation error', 'message': 'OTP or session missing'},
                 status=422
             )
-
         attempts = request.session.get('otp_attempts', 0)
         otp_time = request.session.get('otp_time')
 
@@ -216,7 +200,7 @@ def resend_otp_view(request):
     request.session['otp_attempts'] = 0
     request.session['otp_time'] = time.time()
 
-    # ✅ SEND OTP EMAIL AGAIN
+    #  SEND OTP EMAIL AGAIN
     send_mail(
         subject="Your OTP Verification Code",
         message=f"Your OTP is {otp}. It is valid for 3 minutes.",
@@ -234,19 +218,16 @@ def login_view(request):
 
     if request.method == 'GET':
         return render(request, 'auth/login.html')
-
     try:
         user = authenticate(
             request,
             email=request.POST.get('email'),
             password=request.POST.get('password')
         )
-
         if not user:
             if is_api:
                 return JsonResponse({'error': 'Invalid credentials'}, status=401)
             return render(request, 'auth/login.html', {'error': 'Invalid credentials'})
-
         if not user.is_email_verified and not user.is_superuser:
             if is_api:
                 return JsonResponse({'error': 'Email not verified'}, status=403)
@@ -265,7 +246,7 @@ def login_view(request):
                 }
             }, status=200)
 
-        # ✅ ONLY CHANGE HERE
+        # ONLY CHANGE HERE
         if user.is_superuser:
             return redirect('/')
         return redirect('/')
@@ -285,7 +266,6 @@ def logout_view(request):
 @login_required
 def profile_view(request):
     return render(request, 'accounts/profile.html')
-
 
 @login_required
 def edit_profile(request):
