@@ -1,5 +1,3 @@
-{% load static %}
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -413,6 +411,33 @@
         ::-webkit-scrollbar-thumb:hover {
             background: #1d4ed8;
         }
+        
+        /* Detailed error styling - shows full error details */
+        .detailed-error {
+            background: #fff5f5 !important;
+            color: #c53030 !important;
+            border: 1px solid #fc8181 !important;
+            text-align: left !important;
+            white-space: pre-wrap;
+            word-break: break-word;
+            font-family: monospace !important;
+            font-size: 13px !important;
+            line-height: 1.5 !important;
+        }
+        
+        .error-stack {
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px dashed #fc8181;
+            font-size: 12px;
+            color: #9b2c2c;
+        }
+        
+        .error-detail-title {
+            font-weight: bold;
+            margin-bottom: 5px;
+            display: block;
+        }
     </style>
 </head>
 <body>
@@ -424,7 +449,7 @@
                 Sign up to find jobs or hire talent
             </div>
 
-            <!-- ✅ GLOBAL MESSAGE AREA (ALL ERRORS / INFO) -->
+            <!-- GLOBAL MESSAGE AREA (ALL ERRORS / INFO) -->
             {% if messages %}
                 {% for message in messages %}
                     <div class="message-area">
@@ -433,7 +458,7 @@
                 {% endfor %}
             {% endif %}
 
-            <!-- Dynamic message area for JavaScript responses -->
+            <!-- Dynamic message area for JavaScript responses - will show actual errors -->
             <div id="dynamicMessage" class="message-area" style="display: none;"></div>
 
             <form method="post" id="signupForm">
@@ -467,7 +492,7 @@
         </div>
     </div>
 
-    <!-- 🔥 OTP MODAL -->
+    <!-- OTP MODAL -->
     <div id="otpModal" class="modal" style="display:none;">
         <div class="modal-content">
             <h4>Email Verification</h4>
@@ -506,6 +531,58 @@
         setTimeout(() => eye.classList.remove('pulse'), 300);
     }
 
+    /* Helper function to show actual error details */
+    function showDetailedError(errorMessage, errorDetails = null) {
+        const messageArea = document.getElementById('dynamicMessage');
+        let displayText = errorMessage;
+        
+        // If there are detailed error information, show them
+        if (errorDetails) {
+            displayText = errorMessage + '\n\n🔍 DETAILED ERROR:\n' + errorDetails;
+        }
+        
+        messageArea.textContent = displayText;
+        messageArea.className = 'message-area error-message detailed-error';
+        messageArea.style.display = 'block';
+        messageArea.style.whiteSpace = 'pre-wrap';
+        
+        // Also log to console for debugging
+        console.error('❌ ERROR:', errorMessage);
+        if (errorDetails) {
+            console.error('📋 ERROR DETAILS:', errorDetails);
+        }
+    }
+
+    /* Show actual server error from response */
+    function showServerError(responseData, statusCode) {
+        let errorMsg = "";
+        let errorDetails = "";
+        
+        // Try to extract error from response
+        if (responseData && typeof responseData === 'object') {
+            if (responseData.error) {
+                errorMsg = responseData.error;
+            } else if (responseData.message) {
+                errorMsg = responseData.message;
+            } else if (responseData.detail) {
+                errorMsg = responseData.detail;
+            } else {
+                errorMsg = "Unknown server error";
+            }
+            
+            // Capture full response for debugging
+            errorDetails = JSON.stringify(responseData, null, 2);
+        } else if (typeof responseData === 'string') {
+            errorMsg = responseData;
+            errorDetails = responseData;
+        } else {
+            errorMsg = `Server returned status ${statusCode}`;
+            errorDetails = `HTTP Status: ${statusCode}`;
+        }
+        
+        showDetailedError(errorMsg, errorDetails);
+    }
+
     /* OTP modal show */
     document.addEventListener("DOMContentLoaded", function () {
         const modal = document.getElementById("otpModal");
@@ -524,7 +601,7 @@
         });
     });
 
-    /* Handle form submission with AJAX to match backend functionality */
+    /* Handle form submission with AJAX - SHOWS ACTUAL ERRORS */
     document.getElementById("signupForm").addEventListener("submit", function(e){
         e.preventDefault(); // Prevent default form submission
         
@@ -578,9 +655,26 @@
                 'X-Requested-With': 'XMLHttpRequest'
             }
         })
-        .then(response => {
+        .then(async response => {
+            // Check if response is OK
             if (!response.ok) {
-                throw new Error('Network response was not ok');
+                // Try to get error details from response
+                let errorData;
+                const contentType = response.headers.get('content-type');
+                if (contentType && contentType.includes('application/json')) {
+                    errorData = await response.json();
+                } else {
+                    const textError = await response.text();
+                    errorData = { error: `HTTP ${response.status}: ${response.statusText}`, details: textError.substring(0, 500) };
+                }
+                
+                // THROW with actual error details - no generic "something went wrong"
+                throw { 
+                    status: response.status, 
+                    statusText: response.statusText,
+                    data: errorData,
+                    url: response.url
+                };
             }
             return response.json();
         })
@@ -591,15 +685,12 @@
                 messageArea.className = 'message-area success-message';
                 messageArea.style.display = 'block';
                 
-                // ✅ OTP SHOULD APPEAR IN CONSOLE ONLY (NOT ON PAGE)
+                // OTP SHOULD APPEAR IN CONSOLE ONLY (NOT ON PAGE)
                 console.log('✅ Signup Successful!');
                 if (data.otp) {
                     console.log('📧 OTP Generated:', data.otp);
                     console.log('📝 Copy this OTP from console to verify:', data.otp);
                     console.log('ℹ️ Note: OTP is only shown in console, not on the page');
-                    
-                    // Optional: You can add a subtle indicator that OTP is in console
-                    console.log('👆 Look above for the OTP in your browser console');
                 }
                 
                 // Show OTP modal
@@ -610,27 +701,64 @@
                 }, 300);
                 
             } else if (data.error) {
-                // Error from backend
-                messageArea.textContent = data.message || data.error;
-                messageArea.className = 'message-area error-message';
-                messageArea.style.display = 'block';
+                // Error from backend - SHOW ACTUAL ERROR
+                const detailedMsg = data.message || data.error;
+                const errorDetails = data.details || data.traceback || JSON.stringify(data, null, 2);
+                showDetailedError(detailedMsg, errorDetails);
                 
-                // Highlight problematic fields
-                if (data.message && data.message.toLowerCase().includes('email')) {
+                // Highlight problematic fields if email error
+                if (detailedMsg && detailedMsg.toLowerCase().includes('email')) {
                     document.querySelector('input[name="email"]').style.borderColor = '#ef4444';
                 }
+            } else if (data.message) {
+                // Show actual message even if not success/error format
+                showDetailedError(data.message, "Response structure: " + JSON.stringify(data, null, 2));
             }
             
             submitBtn.textContent = originalBtnText;
             submitBtn.disabled = false;
         })
         .catch(error => {
-            console.error('Error:', error);
+            // SHOW THE ACTUAL ERROR - NO HIDING!
+            console.error('Full error object:', error);
             
-            // Fallback: submit form normally if AJAX fails
-            messageArea.textContent = "Something went wrong. Please try again.";
-            messageArea.className = 'message-area error-message';
-            messageArea.style.display = 'block';
+            let errorMessage = "";
+            let errorDetails = "";
+            
+            if (error.status === 500) {
+                errorMessage = "Internal Server Error (500)";
+                if (error.data && error.data.error) {
+                    errorMessage = error.data.error;
+                    errorDetails = error.data.details || JSON.stringify(error.data, null, 2);
+                } else if (error.data && error.data.message) {
+                    errorMessage = error.data.message;
+                    errorDetails = JSON.stringify(error.data, null, 2);
+                } else {
+                    errorDetails = `Status: ${error.status}\nStatus Text: ${error.statusText}\nURL: ${error.url || 'unknown'}\nResponse: ${JSON.stringify(error.data || {}, null, 2)}`;
+                }
+            } else if (error.status === 400) {
+                errorMessage = "Bad Request (400)";
+                errorDetails = error.data ? JSON.stringify(error.data, null, 2) : error.statusText;
+            } else if (error.status === 404) {
+                errorMessage = "API Endpoint Not Found (404)";
+                errorDetails = `The requested URL ${error.url || ''} was not found. Check your backend URLs.`;
+            } else if (error.status === 403) {
+                errorMessage = "Access Forbidden (403)";
+                errorDetails = "CSRF token validation may have failed or permission denied.";
+            } else if (error.message && error.message.includes('Failed to fetch')) {
+                errorMessage = "Network Connection Error";
+                errorDetails = "Could not connect to the server. Please check:\n• Backend server is running\n• Network connectivity\n• CORS settings (if applicable)\n• Server URL is correct";
+            } else {
+                errorMessage = error.message || "Request Failed";
+                errorDetails = error.data ? JSON.stringify(error.data, null, 2) : (error.statusText || "No additional details");
+            }
+            
+            // Add stack trace if available
+            if (error.stack) {
+                errorDetails += "\n\nStack trace:\n" + error.stack;
+            }
+            
+            showDetailedError(errorMessage, errorDetails);
             
             submitBtn.textContent = originalBtnText;
             submitBtn.disabled = false;
@@ -682,7 +810,18 @@
             },
             body:"otp=" + otpInput.value
         })
-        .then(res => res.json())
+        .then(async res => {
+            if (!res.ok) {
+                let errorText;
+                try {
+                    errorText = await res.json();
+                } catch(e) {
+                    errorText = await res.text();
+                }
+                throw { status: res.status, data: errorText };
+            }
+            return res.json();
+        })
         .then(data => {
             if(data.success){
                 otpError.innerText = "";
@@ -692,7 +831,6 @@
                 otpInput.style.borderColor = '#10b981';
                 otpInput.style.boxShadow = '0 0 0 3px rgba(16, 185, 129, 0.1)';
                 
-                // Add success animation
                 verifyBtn.textContent = "✓ Verified!";
                 verifyBtn.style.background = '#10b981';
                 
@@ -700,7 +838,9 @@
                     window.location.href="/accounts/login/";
                 }, 1500);
             }else{
-                otpError.innerText = data.message || "Invalid OTP";
+                // Show actual OTP error
+                const errorMsg = data.message || data.error || "Invalid OTP";
+                otpError.innerText = errorMsg;
                 otpError.style.color = '#ef4444';
                 otpInput.style.borderColor = '#ef4444';
                 otpInput.style.boxShadow = '0 0 0 3px rgba(239, 68, 68, 0.1)';
@@ -710,7 +850,16 @@
             }
         })
         .catch(error => {
-            otpError.innerText = "Verification failed. Please try again.";
+            // Show actual verification error
+            let errorMsg = "Verification failed.";
+            if (error.data && typeof error.data === 'object') {
+                errorMsg = error.data.message || error.data.error || error.data.detail || JSON.stringify(error.data);
+            } else if (error.data) {
+                errorMsg = String(error.data).substring(0, 200);
+            } else {
+                errorMsg = `Server error (${error.status || 'unknown'})`;
+            }
+            otpError.innerText = errorMsg;
             otpError.style.color = '#ef4444';
             verifyBtn.textContent = originalText;
             verifyBtn.style.background = '#2563eb';
@@ -729,7 +878,6 @@
         resendLink.textContent = "Sending...";
         resendLink.classList.add('loading');
         
-        // Get CSRF token
         const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
         
         fetch("/accounts/resend-otp-ajax/", {
@@ -738,33 +886,35 @@
                 "Accept": "application/json"
             }
         })
-        .then(res => res.json())
+        .then(async res => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.json();
+        })
         .then(data => {
             if(data.success){
                 otpError.innerText = "✓ OTP resent to your email";
                 otpError.style.color = "#059669";
                 otpError.classList.add('success');
                 
-                // Also log the new OTP to console if available
                 if (data.otp) {
                     console.log('📧 New OTP Generated:', data.otp);
                     console.log('📝 Copy this new OTP from console:', data.otp);
                 }
                 
-                // Reset link after 2 seconds
                 setTimeout(() => {
                     resendLink.textContent = originalText;
                     resendLink.classList.remove('loading');
                 }, 2000);
             } else {
-                otpError.innerText = data.message || "Failed to resend OTP";
+                const errorMsg = data.message || data.error || "Failed to resend OTP";
+                otpError.innerText = errorMsg;
                 otpError.style.color = "#ef4444";
                 resendLink.textContent = originalText;
                 resendLink.classList.remove('loading');
             }
         })
         .catch(error => {
-            otpError.innerText = "Network error. Please try again.";
+            otpError.innerText = "Network error: " + error.message;
             otpError.style.color = "#ef4444";
             resendLink.textContent = originalText;
             resendLink.classList.remove('loading');
